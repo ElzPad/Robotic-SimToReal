@@ -52,7 +52,7 @@ class Config:
         return f"CustomHopper-{self.train_env_type}-v0"
 
 def get_dr_controller(mode: str, cfg):
-    if mode == "none":
+    if mode == "no_dr":
         return NoDRController(cfg)
     elif mode == "udr":
         return UniformDRController(cfg)
