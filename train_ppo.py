@@ -1,29 +1,31 @@
-import os
-import gymnasium as gym
 from dataclasses import dataclass, field
+import gymnasium as gym
+import matplotlib.pyplot as plt
+import os
+import pandas as pd
 from typing import Optional
 
 from stable_baselines3 import PPO
 from stable_baselines3.common.monitor import Monitor
-from stable_baselines3.common.vec_env import SubprocVecEnv, VecMonitor
+from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv, VecMonitor
 
 from env.custom_hopper import *
 from dr.no_dr import NoDRController
 from dr.uniform_dr import UniformDRController
-from dr.auto_dr import AutomaticDRController
+from dr.auto_dr import AutomaticDRController, AutomaticDRCallback
 from env.wrappers import DomainRandomizationWrapper
 
 @dataclass
 class Config:
     train_env_type: str = "source"
     seed: int = 0
-    total_timesteps: int = 1_000_000
+    total_timesteps: int = 2_000_000
 
     # PPO hyperparams
-    learning_rate: float = 4e-4
+    learning_rate: float = 3e-4
     n_steps: int = 2048
-    batch_size: int = 128
-    n_epochs: int = 16
+    batch_size: int = 64
+    n_epochs: int = 6
     clip_range: float = 0.2
 
     # Eval
@@ -44,9 +46,9 @@ class Config:
 
     # AutomaticDR hyperparams
     auto_dr_expansion_rate: float = 0.05
-    auto_dr_expand_every: int = 10  # every 10 episodes
-    auto_dr_threshold_up: float = 1800.0  # performance trigger
-    auto_dr_threshold_down: float = 1200.0  # performance trigger
+    auto_dr_expand_every: int = 5  # every 2 episodes
+    auto_dr_threshold_up: float = 1500.0  # performance trigger
+    auto_dr_threshold_down: float = 1000.0  # performance trigger
 
     def get_env_id(self):
         return f"CustomHopper-{self.train_env_type}-v0"
@@ -78,7 +80,11 @@ def train(cfg: Config):
 
     n_envs = 6
     env_fns = [make_dr_env(cfg.get_env_id(), cfg.seed, i) for i in range(n_envs)]
-    train_env = SubprocVecEnv(env_fns)
+    # Use DummyVecEnv for AutoDR to share the same controller instance across all envs
+    if cfg.dr_mode == "autodr":
+        train_env = DummyVecEnv(env_fns)
+    else:
+        train_env = SubprocVecEnv(env_fns)
     train_env = VecMonitor(train_env, filename=os.path.join(cfg.log_dir, "monitor.csv"))
 
     model = PPO(
@@ -94,9 +100,34 @@ def train(cfg: Config):
         clip_range=cfg.clip_range,
     )
 
-    model.learn(total_timesteps=cfg.total_timesteps, tb_log_name=cfg.model_name)
+    if cfg.dr_mode == "autodr":
+        model.learn(total_timesteps=cfg.total_timesteps, tb_log_name=cfg.model_name, callback=AutomaticDRCallback(dr_controller))
+    else:
+        model.learn(total_timesteps=cfg.total_timesteps, tb_log_name=cfg.model_name)
     model.save(os.path.join(cfg.log_dir, cfg.model_name))
     train_env.close()
+
+    try:
+        monitor_path = os.path.join(cfg.log_dir, "monitor.csv")
+        if os.path.exists(monitor_path):
+            df = pd.read_csv(monitor_path, comment='#')
+            if 'r' in df.columns and 'l' in df.columns and 't' in df.columns:
+                # Cumulative timesteps
+                df['timesteps'] = df['l'].cumsum()
+                plt.figure(figsize=(8,4))
+                plt.plot(df['timesteps'], df['r'], label='Episode reward')
+                # Optionally, smooth with rolling mean
+                if len(df) > 10:
+                    plt.plot(df['timesteps'], df['r'].rolling(10).mean(), label='Reward (rolling mean)')
+                plt.xlabel('Timesteps')
+                plt.ylabel('Episode Reward')
+                plt.title('Reward vs Timesteps')
+                plt.legend()
+                plt.tight_layout()
+                plt.savefig(os.path.join(cfg.log_dir, 'reward.png'))
+                plt.close()
+    except Exception as e:
+        print(f"[WARN] Could not save reward graph: {e}")
     return model
 
 def evaluate(model: PPO, env_id: str, n_episodes: int = 50, seed: Optional[int] = None):

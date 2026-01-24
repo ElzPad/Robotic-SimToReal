@@ -1,6 +1,8 @@
-from dr.base import DRController
 import numpy as np
+import os
+from stable_baselines3.common.callbacks import BaseCallback
 
+from dr.base import DRController
 class AutomaticDRController(DRController):
     def __init__(self, config=None):
         super().__init__(config)
@@ -24,12 +26,20 @@ class AutomaticDRController(DRController):
         self.step_counter = 0
         self.eval_scores = []
 
+        # Logging
+        self.log_path = None
+        self.log_path = os.path.join(config.log_dir, 'adr_boundaries.log')
+
     def set_nominal_masses(self, masses):
         self.nominal_masses = np.array(masses)
         for part, idx in self.mass_indices.items():
-            self.current_bounds[part] = [0.05, 0.05]  # Start with ±5% by default
+            self.current_bounds[part] = [1-self.expansion_rate, 1+self.expansion_rate]  # Start with ±5% by default
 
-    def sample_parameters(self):
+        msg = f"[AutoDR] Initializing bounds for Automatic Domain Randomization: bounds={self.current_bounds}\n"
+        with open(self.log_path, 'a') as f:
+            f.write(msg)
+
+    def sample_parameters(self):        
         if self.nominal_masses is None:
             raise ValueError("set_nominal_masses must be called first")
 
@@ -50,6 +60,7 @@ class AutomaticDRController(DRController):
         """Call this after each rollout to collect performance feedback"""
         self.eval_scores.append(reward)
         self.step_counter += 1
+        updated = False
 
         if self.step_counter % self.expand_every != 0:
             return
@@ -57,12 +68,29 @@ class AutomaticDRController(DRController):
         avg_score = np.mean(self.eval_scores[-self.expand_every:])
         if avg_score >= self.performance_threshold_up:
             for part in self.current_bounds:
-                self.current_bounds[part][0] -= max(self.expansion_rate, 0)
+                self.current_bounds[part][0] -= min(self.expansion_rate, self.current_bounds[part][0])
                 self.current_bounds[part][1] += self.expansion_rate
-            print(f"[AutoDR] Expanded bounds: {self.current_bounds}")
+            msg = f"[AutoDR] Expanded bounds at step {self.step_counter}: avg_score={avg_score:.2f}, bounds={self.current_bounds}\n"
+            with open(self.log_path, 'a') as f:
+                f.write(msg)
         elif avg_score < self.performance_threshold_down:
             for part in self.current_bounds:
-                if self.current_bounds[part][1] - self.current_bounds[part][0] > 2*self.expansion_rate:
+                if self.current_bounds[part][1] - self.current_bounds[part][0] > 3*self.expansion_rate:
                     self.current_bounds[part][0] += self.expansion_rate
                     self.current_bounds[part][1] -= self.expansion_rate
-            print(f"[AutoDR] Shrinked bounds: {self.current_bounds}")
+                    updated = True
+
+            if updated:
+                msg = f"[AutoDR] Shrinked bounds at step {self.step_counter}: avg_score={avg_score:.2f}, bounds={self.current_bounds}\n"
+                with open(self.log_path, 'a') as f:
+                    f.write(msg)
+
+class AutomaticDRCallback(BaseCallback):
+    def __init__(self, dr_controller, verbose=0):
+        super().__init__(verbose)
+        self.dr_controller = dr_controller
+
+    def _on_step(self):
+        if self.n_calls % 2048 == 0:
+            self.dr_controller.update(self.model.ep_info_buffer[-1]['r'])
+        return super()._on_step()
