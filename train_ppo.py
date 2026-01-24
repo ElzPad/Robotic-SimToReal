@@ -19,7 +19,7 @@ from env.wrappers import DomainRandomizationWrapper
 class Config:
     train_env_type: str = "source"
     seed: int = 0
-    total_timesteps: int = 2_000_000
+    total_timesteps: int = 300_000
 
     # PPO hyperparams
     learning_rate: float = 3e-4
@@ -27,6 +27,8 @@ class Config:
     batch_size: int = 64
     n_epochs: int = 6
     clip_range: float = 0.2
+    gamma: float = 0.99
+    gae_lambda: float = 0.99
 
     # Eval
     n_eval_episodes: int = 200
@@ -98,6 +100,8 @@ def train(cfg: Config):
         batch_size=cfg.batch_size,
         n_epochs=cfg.n_epochs,
         clip_range=cfg.clip_range,
+        gae_lambda=cfg.gae_lambda,
+        gamma=cfg.gamma,
     )
 
     if cfg.dr_mode == "autodr":

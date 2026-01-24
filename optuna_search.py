@@ -9,9 +9,14 @@ def make_objective(timesteps):
         learning_rate = trial.suggest_float("learning_rate", 1e-5, 1e-3, log=True)
         batch_size = trial.suggest_categorical("batch_size", [64, 128, 256])
         n_epochs = trial.suggest_int("n_epochs", 5, 20)
+        # PPO-specific parameters (categorical, standard values)
+        gamma = trial.suggest_categorical("gamma", [0.97, 0.98, 0.99, 0.995, 0.999])
+        gae_lambda = trial.suggest_categorical("gae_lambda", [0.90, 0.95, 0.98, 1.0])
+        clip_range = trial.suggest_categorical("clip_range", [0.1, 0.2, 0.3])
+        
 
         # Optional: name this run
-        trial_name = f"lr{learning_rate:.0e}_bs{batch_size}_ep{n_epochs}"
+        trial_name = f"lr{learning_rate:.0e}_bs{batch_size}_ep{n_epochs}_g{gamma}_gae{gae_lambda}_clip{clip_range}"
 
         cfg = Config(
             dr_mode="no_dr",
@@ -21,6 +26,9 @@ def make_objective(timesteps):
             n_epochs=n_epochs,
             log_dir=f"results/optuna/no_dr/{trial_name}",
             model_name="optuna_ppo",
+            gamma=gamma,
+            gae_lambda=gae_lambda,
+            clip_range=clip_range
         )
 
         print(f"\n🔧 Trial: {trial_name}")
