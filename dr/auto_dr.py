@@ -51,9 +51,11 @@ class AutomaticDRController(DRController):
             high = nominal * high_pct
             new_masses[idx] = np.random.uniform(low, high)
 
-        boundary_mass_idx = np.random.randint(1,4)
+        boundary_mass_idx = np.random.randint(1, 4)
         boundary_mass_part = self.index_to_mass[boundary_mass_idx]
-        new_masses[boundary_mass_idx] = self.current_bounds[boundary_mass_part][np.random.randint(0,2)]
+        nominal = self.nominal_masses[boundary_mass_idx]
+        bound_pct = self.current_bounds[boundary_mass_part][np.random.randint(0, 2)]
+        new_masses[boundary_mass_idx] = nominal * bound_pct
         return new_masses
 
     def update(self, reward):
