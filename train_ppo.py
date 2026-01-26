@@ -100,6 +100,8 @@ def train(cfg: Config):
         batch_size=cfg.batch_size,
         n_epochs=cfg.n_epochs,
         clip_range=cfg.clip_range,
+        gae_lambda=cfg.gae_lambda,
+        gamma=cfg.gamma,
     )
 
     if cfg.dr_mode == "autodr":
