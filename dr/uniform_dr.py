@@ -34,7 +34,7 @@ class UniformDRController(DRController):
 
         samples_log_path = os.path.join(self.log_path, "udr_samples.txt")
         with open(samples_log_path, 'a') as f:
-            f.write(f"{self.nominal_masses} - {new_masses}\n")
+            f.write(f"{new_masses}\n")
 
         return new_masses
 
