@@ -13,22 +13,24 @@ from env.custom_hopper import *
 from dr.no_dr import NoDRController
 from dr.uniform_dr import UniformDRController
 from dr.auto_dr import AutomaticDRController, AutomaticDRCallback
+from dr.gaus_adr import GaussAutomaticDRController
+from dr.mm_adr import MMAutomaticDRController
 from env.wrappers import DomainRandomizationWrapper
 
 @dataclass
 class Config:
-    train_env_type: str = "source"
+    train_env_type: str = "target"  # Options: "source", "target"
     seed: int = 0
-    total_timesteps: int = 300_000
+    total_timesteps: int = 2_000_000
 
     # PPO hyperparams
     learning_rate: float = 3e-4
     n_steps: int = 2048
-    batch_size: int = 64
-    n_epochs: int = 6
+    batch_size: int = 128
+    n_epochs: int = 10
     clip_range: float = 0.2
     gamma: float = 0.99
-    gae_lambda: float = 0.99
+    gae_lambda: float = 0.95
 
     # Eval
     n_eval_episodes: int = 200
@@ -37,20 +39,20 @@ class Config:
     log_dir: str = "results/ppo_hopper"
     model_name: str = "ppo_hopper"
 
-    dr_mode: str = "autodr"
+    dr_mode: str = "no_dr"  # Options: "no_dr", "udr", "autodr", "gaus_autodr", "mm_autodr"
 
     # UniformDR hyperparams
     uniform_dr_mass_bounds: dict = field(default_factory=lambda: {
-        "thigh": (0.7, 1.3),
-        "leg": (0.7, 1.3),
-        "foot": (0.7, 1.3),
+        "thigh": (0.8, 1.2),
+        "leg": (0.8, 1.2),
+        "foot": (0.8, 1.2),
     })
 
     # AutomaticDR hyperparams
     auto_dr_expansion_rate: float = 0.05
-    auto_dr_expand_every: int = 5  # every 2 episodes
-    auto_dr_threshold_up: float = 1500.0  # performance trigger
-    auto_dr_threshold_down: float = 1000.0  # performance trigger
+    auto_dr_expand_every: int = 12
+    auto_dr_threshold_up: float = 1300.0  # performance trigger
+    auto_dr_threshold_down: float = 250.0  # performance trigger
 
     def get_env_id(self):
         return f"CustomHopper-{self.train_env_type}-v0"
@@ -62,6 +64,10 @@ def get_dr_controller(mode: str, cfg):
         return UniformDRController(cfg)
     elif mode == "autodr":
         return AutomaticDRController(cfg)
+    elif mode == "gaus_autodr":
+        return GaussAutomaticDRController(cfg)
+    elif mode == "mm_autodr":
+        return MMAutomaticDRController(cfg)
     else:
         raise ValueError(f"Unsupported DR mode: {mode}")
 
@@ -102,6 +108,7 @@ def train(cfg: Config):
         clip_range=cfg.clip_range,
         gae_lambda=cfg.gae_lambda,
         gamma=cfg.gamma,
+        ent_coef=0.015
     )
 
     if cfg.dr_mode == "autodr":
