@@ -1,5 +1,6 @@
 from dr.base import DRController
 import numpy as np
+import os
 
 class UniformDRController(DRController):
     def __init__(self, config=None):
@@ -15,6 +16,9 @@ class UniformDRController(DRController):
 
         self.nominal_masses = None
 
+        # Logging
+        self.log_path = config.log_dir
+
     def sample_parameters(self):
         if self.nominal_masses is None:
             raise ValueError("Call set_nominal_masses(...) first.")
@@ -27,6 +31,10 @@ class UniformDRController(DRController):
             low = nominal * low_pct
             high = nominal * high_pct
             new_masses[idx] = np.random.uniform(low, high)
+
+        samples_log_path = os.join(self.log_path, "udr_samples.txt")
+        with open(samples_log_path, 'a') as f:
+            f.write(f"{self.nominal_masses} - {new_masses}\n")
 
         return new_masses
 

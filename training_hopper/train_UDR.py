@@ -1,3 +1,7 @@
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 from dataclasses import dataclass, field
 import gymnasium as gym
 import matplotlib.pyplot as plt
@@ -6,20 +10,17 @@ import pandas as pd
 from typing import Optional
 
 from stable_baselines3 import PPO
+from stable_baselines3.common.evaluation import evaluate_policy
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import SubprocVecEnv, DummyVecEnv, VecMonitor
 
 from env.custom_hopper import *
-from dr.no_dr import NoDRController
 from dr.uniform_dr import UniformDRController
-from dr.auto_dr import AutomaticDRController, AutomaticDRCallback
-from dr.gaus_adr import GaussAutomaticDRController
-from dr.mm_adr import MMAutomaticDRController
 from env.wrappers import DomainRandomizationWrapper
 
 @dataclass
 class Config:
-    train_env_type: str = "target"  # Options: "source", "target"
+    train_env_type: str = "source"  # Options: "source", "target"
     seed: int = 0
     total_timesteps: int = 2_000_000
 
@@ -31,51 +32,32 @@ class Config:
     clip_range: float = 0.2
     gamma: float = 0.99
     gae_lambda: float = 0.95
+    ent_coef: float = 0.05
 
     # Eval
     n_eval_episodes: int = 200
 
     # Logging
-    log_dir: str = "results/ppo_hopper"
+    log_dir: str = "training_results/udr"
     model_name: str = "ppo_hopper"
-
-    dr_mode: str = "no_dr"  # Options: "no_dr", "udr", "autodr", "gaus_autodr", "mm_autodr"
 
     # UniformDR hyperparams
     uniform_dr_mass_bounds: dict = field(default_factory=lambda: {
-        "thigh": (0.8, 1.2),
-        "leg": (0.8, 1.2),
-        "foot": (0.8, 1.2),
+        "thigh": (0.7, 1.3),
+        "leg": (0.7, 1.3),
+        "foot": (0.7, 1.3),
     })
-
-    # AutomaticDR hyperparams
-    auto_dr_expansion_rate: float = 0.05
-    auto_dr_expand_every: int = 12
-    auto_dr_threshold_up: float = 1300.0  # performance trigger
-    auto_dr_threshold_down: float = 250.0  # performance trigger
 
     def get_env_id(self):
         return f"CustomHopper-{self.train_env_type}-v0"
 
-def get_dr_controller(mode: str, cfg):
-    if mode == "no_dr":
-        return NoDRController(cfg)
-    elif mode == "udr":
-        return UniformDRController(cfg)
-    elif mode == "autodr":
-        return AutomaticDRController(cfg)
-    elif mode == "gaus_autodr":
-        return GaussAutomaticDRController(cfg)
-    elif mode == "mm_autodr":
-        return MMAutomaticDRController(cfg)
-    else:
-        raise ValueError(f"Unsupported DR mode: {mode}")
-
+def get_dr_controller(cfg):
+    return UniformDRController(cfg)
 
 def train(cfg: Config):
     os.makedirs(cfg.log_dir, exist_ok=True)
 
-    dr_controller = get_dr_controller(cfg.dr_mode, cfg)
+    dr_controller = get_dr_controller(cfg)
 
     def make_dr_env(env_id: str, seed: int, rank: int = 0):
         def _init():
@@ -88,11 +70,7 @@ def train(cfg: Config):
 
     n_envs = 6
     env_fns = [make_dr_env(cfg.get_env_id(), cfg.seed, i) for i in range(n_envs)]
-    # Use DummyVecEnv for AutoDR to share the same controller instance across all envs
-    if cfg.dr_mode == "autodr":
-        train_env = DummyVecEnv(env_fns)
-    else:
-        train_env = SubprocVecEnv(env_fns)
+    train_env = SubprocVecEnv(env_fns)
     train_env = VecMonitor(train_env, filename=os.path.join(cfg.log_dir, "monitor.csv"))
 
     model = PPO(
@@ -108,13 +86,10 @@ def train(cfg: Config):
         clip_range=cfg.clip_range,
         gae_lambda=cfg.gae_lambda,
         gamma=cfg.gamma,
-        ent_coef=0.015
+        ent_coef=cfg.ent_coef,
     )
 
-    if cfg.dr_mode == "autodr":
-        model.learn(total_timesteps=cfg.total_timesteps, tb_log_name=cfg.model_name, callback=AutomaticDRCallback(dr_controller))
-    else:
-        model.learn(total_timesteps=cfg.total_timesteps, tb_log_name=cfg.model_name)
+    model.learn(total_timesteps=cfg.total_timesteps, tb_log_name=cfg.model_name)
     model.save(os.path.join(cfg.log_dir, cfg.model_name))
     train_env.close()
 
@@ -142,22 +117,10 @@ def train(cfg: Config):
     return model
 
 def evaluate(model: PPO, env_id: str, n_episodes: int = 50, seed: Optional[int] = None):
-    env = gym.make(env_id)
-    returns = []
-    for ep in range(n_episodes):
-        obs, _ = env.reset(seed=seed)
-        done = False
-        ep_return = 0
-        while not done:
-            action, _ = model.predict(obs, deterministic=True)
-            obs, reward, terminated, truncated, _ = env.step(action)
-            done = terminated or truncated
-            ep_return += reward
-        returns.append(ep_return)
-    env.close()
-    avg_return = sum(returns) / len(returns)
-    print(f"Evaluation on {env_id} - Avg return: {avg_return:.2f}")
-    return avg_return
+    env = Monitor(gym.make(env_id))
+    reward, std =  evaluate_policy(model, env, n_episodes, deterministic=True)
+    print(f"Evaluation on {env_id} - Return: {reward:-6.2f} +- {std:.2f}")
+    return reward, std
 
 def main():
     cfg = Config()

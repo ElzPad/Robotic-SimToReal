@@ -27,8 +27,7 @@ class AutomaticDRController(DRController):
         self.eval_scores = []
 
         # Logging
-        self.log_path = None
-        self.log_path = os.path.join(config.log_dir, 'adr_boundaries.log')
+        self.log_path = config.log_dir
 
     def set_nominal_masses(self, masses):
         self.nominal_masses = np.array(masses)
@@ -36,7 +35,8 @@ class AutomaticDRController(DRController):
             self.current_bounds[part] = [1-self.expansion_rate, 1+self.expansion_rate]  # Start with ±5% by default
 
         msg = f"[AutoDR] Initializing bounds for Automatic Domain Randomization: bounds={self.current_bounds}\n"
-        with open(self.log_path, 'a') as f:
+        boundaries_log_path = os.join(self.log_path, "adr_boundaries.txt")
+        with open(boundaries_log_path, 'a') as f:
             f.write(msg)
 
     def sample_parameters(self):        
@@ -56,6 +56,11 @@ class AutomaticDRController(DRController):
         nominal = self.nominal_masses[boundary_mass_idx]
         bound_pct = self.current_bounds[boundary_mass_part][np.random.randint(0, 2)]
         new_masses[boundary_mass_idx] = nominal * bound_pct
+
+        samples_log_path = os.join(self.log_path, "adr_samples.txt")
+        with open(samples_log_path, 'a') as f:
+            f.write(f"{self.nominal_masses} - {new_masses}\n")
+        
         return new_masses
 
     def update(self, reward):
@@ -73,7 +78,8 @@ class AutomaticDRController(DRController):
                 self.current_bounds[part][0] -= min(self.expansion_rate, self.current_bounds[part][0])
                 self.current_bounds[part][1] += self.expansion_rate
             msg = f"[AutoDR] Expanded bounds at step {self.step_counter}: avg_score={avg_score:.2f}, bounds={self.current_bounds}\n"
-            with open(self.log_path, 'a') as f:
+            boundaries_log_path = os.join(self.log_path, "adr_boundaries.txt")
+            with open(boundaries_log_path, 'a') as f:
                 f.write(msg)
         elif avg_score < self.performance_threshold_down:
             for part in self.current_bounds:
@@ -84,7 +90,8 @@ class AutomaticDRController(DRController):
 
             if updated:
                 msg = f"[AutoDR] Shrinked bounds at step {self.step_counter}: avg_score={avg_score:.2f}, bounds={self.current_bounds}\n"
-                with open(self.log_path, 'a') as f:
+                boundaries_log_path = os.join(self.log_path, "adr_boundaries.txt")
+                with open(boundaries_log_path, 'a') as f:
                     f.write(msg)
 
 class AutomaticDRCallback(BaseCallback):

@@ -1,27 +1,11 @@
 import argparse
 import gymnasium as gym
 from stable_baselines3 import PPO
+from stable_baselines3.common.evaluation import evaluate_policy
+from stable_baselines3.common.monitor import Monitor
 from typing import Optional
 
 from env.custom_hopper import *
-
-def evaluate(model: PPO, env_id: str, n_episodes: int = 50, seed: Optional[int] = None):
-    env = gym.make(env_id)
-    returns = []
-    for ep in range(n_episodes):
-        obs, _ = env.reset(seed=seed)
-        done = False
-        ep_return = 0
-        while not done:
-            action, _ = model.predict(obs, deterministic=True)
-            obs, reward, terminated, truncated, _ = env.step(action)
-            done = terminated or truncated
-            ep_return += reward
-        returns.append(ep_return)
-    env.close()
-    avg_return = sum(returns) / len(returns)
-    print(f"Evaluation on {env_id} - Avg return: {avg_return:.2f}")
-    return avg_return
 
 def main():
     parser = argparse.ArgumentParser()
@@ -29,11 +13,17 @@ def main():
     parser.add_argument("--n_eval_episodes", type=int, default=200, help="Number of episodes for evaluation")
     args = parser.parse_args()
 
+    source_env = Monitor(gym.make("CustomHopper-source-v0"))
+    target_env = Monitor(gym.make("CustomHopper-target-v0"))
     model = PPO.load(args.model_path)
 
     print("\n[OK] Evaluating loaded model:")
-    evaluate(model, "CustomHopper-source-v0", n_episodes=args.n_eval_episodes)
-    evaluate(model, "CustomHopper-target-v0", n_episodes=args.n_eval_episodes)
+
+    source_reward, source_std = evaluate_policy(model, source_env, args.n_eval_episodes, deterministic=True)
+    print(f"Evaluation on CustomHopper-source-v0 - Return: {source_reward:-6.2f} +- {source_std:.2f}")
+    
+    target_reward, target_std = evaluate_policy(model, target_env, args.n_eval_episodes, deterministic=True)
+    print(f"Evaluation on CustomHopper-target-v0 - Return: {target_reward:-6.2f} +- {target_std:.2f}")
 
 if __name__ == '__main__':
     main()
