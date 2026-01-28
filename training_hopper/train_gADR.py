@@ -43,9 +43,9 @@ class Config:
 
     # AutomaticDR hyperparams
     auto_dr_expansion_rate: float = 0.05
-    auto_dr_expand_every: int = 12
-    auto_dr_threshold_up: float = 1300.0  # performance trigger
-    auto_dr_threshold_down: float = 250.0  # performance trigger
+    auto_dr_expand_every: int = 5
+    auto_dr_threshold_up: float = 1550.0  # performance trigger
+    auto_dr_threshold_down: float = 1250.0  # performance trigger
 
     def get_env_id(self):
         return f"CustomHopper-{self.train_env_type}-v0"
