@@ -29,6 +29,10 @@ class AutomaticDRController(DRController):
         # Logging
         self.log_path = config.log_dir
 
+        # Model checkpoint tracking
+        self.pending_save = False  # Flag to signal callback to save model
+        self.expansion_count = 0   # Track number of expansions
+
     def set_nominal_masses(self, masses):
         self.nominal_masses = np.array(masses)
         for part, idx in self.mass_indices.items():
@@ -74,6 +78,10 @@ class AutomaticDRController(DRController):
 
         avg_score = np.mean(self.eval_scores[-self.expand_every:])
         if avg_score >= self.performance_threshold_up:
+            # Signal to save model BEFORE expanding (captures best performance at current difficulty)
+            self.pending_save = True
+            self.expansion_count += 1
+            
             for part in self.current_bounds:
                 self.current_bounds[part][0] -= min(self.expansion_rate, self.current_bounds[part][0])
                 self.current_bounds[part][1] += self.expansion_rate
@@ -95,11 +103,31 @@ class AutomaticDRController(DRController):
                     f.write(msg)
 
 class AutomaticDRCallback(BaseCallback):
-    def __init__(self, dr_controller, verbose=0):
+    def __init__(self, dr_controller, save_on_expand=True, verbose=0):
         super().__init__(verbose)
         self.dr_controller = dr_controller
+        self.save_on_expand = save_on_expand
 
     def _on_step(self):
-        if self.n_calls % 2048 == 0:
+        if self.n_calls % 2048 == 0 and len(self.model.ep_info_buffer) > 0:
+            # Check if we need to save before updating (which may trigger expansion)
+            if self.save_on_expand and self.dr_controller.pending_save:
+                self._save_checkpoint()
+                self.dr_controller.pending_save = False
+            
             self.dr_controller.update(self.model.ep_info_buffer[-1]['r'])
-        return super()._on_step()
+        return True
+
+    def _save_checkpoint(self):
+        """Save model checkpoint before bounds expansion."""
+        checkpoint_path = os.path.join(
+            self.dr_controller.log_path,
+            f"checkpoint_expand_{self.dr_controller.expansion_count}.zip"
+        )
+        self.model.save(checkpoint_path)
+        print(f"[AutoDR] Saved checkpoint before expansion: {checkpoint_path}")
+        
+        # Also log the checkpoint
+        boundaries_log_path = os.path.join(self.dr_controller.log_path, "adr_boundaries.txt")
+        with open(boundaries_log_path, 'a') as f:
+            f.write(f"[AutoDR] Checkpoint saved: {checkpoint_path}\n")

@@ -1,7 +1,7 @@
 import argparse
 import optuna
 
-from train_ppo import Config, train, evaluate
+from training_hopper.train_noDR import Config, train, evaluate
 
 def make_objective(timesteps):
     def objective(trial):
