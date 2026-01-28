@@ -1,6 +1,11 @@
 """
     Render a policy on the Gym Hopper environment
+
 """
+import sys
+import os
+sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+
 import argparse
 import gymnasium as gym
 from stable_baselines3 import PPO
