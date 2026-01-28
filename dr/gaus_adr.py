@@ -59,12 +59,6 @@ class GaussAutomaticDRController(DRController):
 
             new_masses[idx] = truncnorm.rvs(a_bound, b_bound, loc=nominal, scale=sigma)
 
-        boundary_mass_idx = np.random.randint(1, 4)
-        boundary_mass_part = self.index_to_mass[boundary_mass_idx]
-        nominal = self.nominal_masses[boundary_mass_idx]
-        bound_pct = self.current_bounds[boundary_mass_part][np.random.randint(0, 2)]
-        new_masses[boundary_mass_idx] = nominal * bound_pct
-
         samples_log_path = os.path.join(self.log_path, "adr_samples.txt")
         with open(samples_log_path, 'a') as f:
             f.write(f"{self.nominal_masses} - {new_masses}\n")
