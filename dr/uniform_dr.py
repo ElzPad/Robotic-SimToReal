@@ -32,7 +32,7 @@ class UniformDRController(DRController):
             high = nominal * high_pct
             new_masses[idx] = np.random.uniform(low, high)
 
-        samples_log_path = os.join(self.log_path, "udr_samples.txt")
+        samples_log_path = os.path.join(self.log_path, "udr_samples.txt")
         with open(samples_log_path, 'a') as f:
             f.write(f"{self.nominal_masses} - {new_masses}\n")
 
